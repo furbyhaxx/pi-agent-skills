@@ -1,4 +1,5 @@
-import { EMPTY_SKILLS_BRANCH_STATE } from "./branch-state.js";
+import { createEmptySkillsBranchState } from "./branch-state.js";
+import type { PersistedSkillToolDetails } from "./persist-state.js";
 import type { SkillsBranchState } from "../types.js";
 
 /**
@@ -9,10 +10,10 @@ export function reconstructSkillsBranchState(entries: Array<{
   message?: {
     role: string;
     toolName?: string;
-    details?: { branch_state?: SkillsBranchState };
+    details?: PersistedSkillToolDetails;
   };
 }>): SkillsBranchState {
-  let state: SkillsBranchState = EMPTY_SKILLS_BRANCH_STATE;
+  let state: SkillsBranchState = createEmptySkillsBranchState();
   for (const entry of entries) {
     if (entry.type !== "message") continue;
     const message = entry.message;
