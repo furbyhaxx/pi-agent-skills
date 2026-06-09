@@ -1,5 +1,5 @@
 import { StringEnum } from "@earendil-works/pi-ai";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 
 import { createPersistedSkillToolDetails } from "../session/persist-state.js";
@@ -14,18 +14,18 @@ export type SkillToolInput = Static<typeof SkillToolParams>;
 
 /** Build the `skill` tool definition around injected activate/deactivate handlers. */
 export function buildSkillToolDefinition(deps: {
-  activate: (input: SkillToolInput) => Promise<{ content_text: string; details: unknown }>;
-  deactivate: (input: SkillToolInput) => Promise<{ content_text: string; details: unknown }>;
+  activate: (input: SkillToolInput, ctx: ExtensionContext) => Promise<{ content_text: string; details: unknown }>;
+  deactivate: (input: SkillToolInput, ctx: ExtensionContext) => Promise<{ content_text: string; details: unknown }>;
 }): ToolDefinition<typeof SkillToolParams, unknown> {
   return {
     name: "skill",
     label: "Skill",
     description: "Activate or deactivate a loaded Agent Skill by name. Activation returns the skill root, entry path, and a tree of bundled files as JSON.",
     parameters: SkillToolParams,
-    async execute(_toolCallId: string, params: SkillToolInput) {
+    async execute(_toolCallId: string, params: SkillToolInput, _signal, _onUpdate, ctx) {
       const result = params.action === "activate"
-        ? await deps.activate(params)
-        : await deps.deactivate(params);
+        ? await deps.activate(params, ctx)
+        : await deps.deactivate(params, ctx);
       return {
         content: [{ type: "text" as const, text: result.content_text }],
         details: result.details,

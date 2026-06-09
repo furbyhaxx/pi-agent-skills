@@ -1,0 +1,173 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+import registerPiAgentSkills from "../index.js";
+import { SKILLS_STATE_CUSTOM_ENTRY_TYPE } from "../constants.js";
+
+function makeSkill(root: string, options?: { userInvocable?: boolean }) {
+  mkdirSync(root, { recursive: true });
+  const entry = join(root, "SKILL.md");
+  writeFileSync(entry, `---
+name: demo
+description: Demo skill
+user-invocable: ${options?.userInvocable ?? true}
+arguments: name
+allowed-tools: bash
+disallowed-tools: edit
+---
+# Demo
+Hello $name
+!\`printf shell\`
+`);
+  return {
+    name: "demo",
+    description: "Demo skill",
+    filePath: entry,
+    baseDir: root,
+    sourceInfo: { path: entry, source: "test", scope: "project", origin: "top-level" },
+    disableModelInvocation: false,
+  };
+}
+
+function makeHarness() {
+  const handlers = new Map<string, Function[]>();
+  const eventHandlers = new Map<string, Function[]>();
+  const commands = new Map<string, { handler: Function }>();
+  const tools = new Map<string, any>();
+  const customEntries: any[] = [];
+  const notifications: string[] = [];
+  let activeTools = ["read", "edit"];
+
+  const ctx = {
+    cwd: process.cwd(),
+    ui: {
+      notify(message: string) {
+        notifications.push(message);
+      },
+      addAutocompleteProvider() {},
+    },
+    sessionManager: {
+      getBranch() {
+        return customEntries;
+      },
+    },
+    getSystemPromptOptions() {
+      return { cwd: process.cwd(), skills: [] };
+    },
+  };
+
+  const pi = {
+    registerTool(tool: any) {
+      tools.set(tool.name, tool);
+    },
+    on(event: string, handler: Function) {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+    },
+    registerCommand(name: string, command: { handler: Function }) {
+      commands.set(name, command);
+    },
+    getActiveTools() {
+      return activeTools;
+    },
+    getAllTools() {
+      return ["read", "edit", "bash", "skill"].map((name) => ({ name, description: name, parameters: {}, sourceInfo: {} }));
+    },
+    setActiveTools(next: string[]) {
+      activeTools = next;
+    },
+    appendEntry(customType: string, data: unknown) {
+      customEntries.push({ type: "custom", customType, data });
+    },
+    events: {
+      emit(channel: string, data: unknown) {
+        const list = eventHandlers.get(channel) ?? [];
+        for (const handler of list) handler(data);
+      },
+      on(channel: string, handler: Function) {
+        const list = eventHandlers.get(channel) ?? [];
+        list.push(handler);
+        eventHandlers.set(channel, list);
+        return () => undefined;
+      },
+    },
+  } as unknown as ExtensionAPI;
+
+  registerPiAgentSkills(pi);
+  return { pi, ctx: ctx as never, handlers, eventHandlers, commands, tools, customEntries, notifications, get activeTools() { return activeTools; } };
+}
+
+test("registered runtime activates skills, applies overlays, reinjects context, and deactivates", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const skill = makeSkill(root);
+  const harness = makeHarness();
+
+  const before = harness.handlers.get("before_agent_start")![0]!;
+  const patched = await before({
+    systemPrompt: "<available_skills>\nUse the read tool to load a skill's file when the task matches its description.\n</available_skills>",
+    systemPromptOptions: { cwd: process.cwd(), skills: [skill] },
+  }, harness.ctx);
+  assert.match(patched.systemPrompt, /Use the skill tool to activate a skill/);
+
+  const tool = harness.tools.get("skill");
+  const result = await tool.execute("call-1", { action: "activate", name: "demo", arguments_text: "World" }, undefined, undefined, harness.ctx);
+  const content = JSON.parse(result.content[0].text);
+  assert.equal(content.skill, "demo");
+  assert.equal(content.root, root);
+  assert.equal(content.entry, join(root, "SKILL.md"));
+  assert.ok(content.tree.includes("SKILL.md"));
+  assert.match(result.details.branch_state.active.demo.rendered_content, /Hello World\nshell/);
+  assert.deepEqual([...harness.activeTools].sort(), ["bash", "read", "skill"].sort());
+  assert.equal(harness.customEntries.at(-1)?.customType, SKILLS_STATE_CUSTOM_ENTRY_TYPE);
+
+  const context = harness.handlers.get("context")![0]!;
+  const injected = await context({ messages: [] }, harness.ctx);
+  assert.match(injected.messages[0].content, /<active_skills>/);
+  assert.match(injected.messages[1].content, /# Demo\nHello World\nshell/);
+
+  const toolCall = harness.handlers.get("tool_call")![0]!;
+  const blocked = await toolCall({ toolName: "edit" }, harness.ctx);
+  assert.equal(blocked.block, true);
+
+  const deactivate = await tool.execute("call-2", { action: "deactivate", name: "demo" }, undefined, undefined, harness.ctx);
+  assert.deepEqual(JSON.parse(deactivate.content[0].text).active_skills, []);
+  assert.deepEqual([...harness.activeTools].sort(), ["edit", "read", "skill"].sort());
+});
+
+test("slash command validates user-invocable and event bus query reports real state", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const skill = makeSkill(root, { userInvocable: false });
+  const harness = makeHarness();
+
+  const before = harness.handlers.get("before_agent_start")![0]!;
+  await before({ systemPrompt: "", systemPromptOptions: { cwd: process.cwd(), skills: [skill] } }, harness.ctx);
+
+  const input = harness.handlers.get("input")![0]!;
+  const handled = await input({ text: "/skill:demo World" }, harness.ctx);
+  assert.equal(handled.action, "handled");
+  assert.match(harness.notifications.at(-1) ?? "", /not user-invocable/);
+
+  const activationReply = await new Promise<any>((resolve) => {
+    harness.pi.events.emit("skills:activate", { name: "demo", arguments_text: "World", reply: resolve });
+  });
+  assert.equal(activationReply.ok, true);
+  assert.deepEqual(activationReply.active_skills, ["demo"]);
+
+  let queried: any;
+  harness.pi.events.emit("skills:query-state", { reply: (state: unknown) => { queried = state; } });
+  assert.deepEqual(queried.discovered_skills.map((item: { name: string }) => item.name), ["demo"]);
+  assert.deepEqual(queried.active_skills.map((item: { name: string }) => item.name), ["demo"]);
+  assert.ok(queried.diagnostics.some((item: { kind: string }) => item.kind === "visibility-violation"));
+
+  const deactivationReply = await new Promise<any>((resolve) => {
+    harness.pi.events.emit("skills:deactivate", { name: "demo", reply: resolve });
+  });
+  assert.equal(deactivationReply.ok, true);
+  assert.deepEqual(deactivationReply.active_skills, []);
+});
