@@ -1,4 +1,4 @@
-import type { ActiveSkillInstance, NormalizedSkillDefinition, SkillsBranchState } from "../types.js";
+import type { ActiveSkillInstance, NormalizedSkillDefinition, SkillDiagnostic, SkillsBranchState } from "../types.js";
 import { buildActivationPayload } from "./build-activation-payload.js";
 import { buildSkillTree } from "./build-skill-tree.js";
 import { renderSkillArguments } from "./render-arguments.js";
@@ -13,17 +13,22 @@ export async function activateSkillInstance(options: {
   arguments_text?: string;
   baseline_tools: string[];
   activation_order: number;
-}): Promise<{ instance: ActiveSkillInstance; content_text: string; next_state: SkillsBranchState }> {
+}): Promise<{ instance: ActiveSkillInstance; content_text: string; next_state: SkillsBranchState; diagnostics: SkillDiagnostic[] }> {
+  const shellRenderedBody = await renderShellInjectedSkill({
+    markdown: options.definition.body_markdown,
+    cwd: options.definition.base_dir,
+  });
+
   const renderedArguments = renderSkillArguments({
-    body_markdown: options.definition.body_markdown,
+    body_markdown: shellRenderedBody,
     argument_names: options.definition.arguments,
     arguments_text: options.arguments_text,
   });
-
-  const renderedContent = await renderShellInjectedSkill({
-    markdown: renderedArguments.rendered_content,
-    cwd: options.definition.base_dir,
-  });
+  const diagnostics = renderedArguments.diagnostics.map((diagnostic) => ({
+    ...diagnostic,
+    skill_name: diagnostic.skill_name ?? options.definition.name,
+    path: diagnostic.path ?? options.definition.location,
+  }));
 
   const tree = buildSkillTree(options.definition.base_dir);
   const payload = buildActivationPayload({
@@ -40,7 +45,7 @@ export async function activateSkillInstance(options: {
     arguments_text: options.arguments_text,
     parsed_arguments: renderedArguments.parsed_arguments,
     render_mode: renderedArguments.render_mode,
-    rendered_content: renderedContent,
+    rendered_content: renderedArguments.rendered_content,
     skill_tree: tree.tree,
     tree_truncated: tree.tree_truncated,
     allowed_tools: options.definition.allowed_tools,
@@ -57,5 +62,5 @@ export async function activateSkillInstance(options: {
     baseline_tools: options.baseline_tools,
   };
 
-  return { instance, content_text: payload.content_text, next_state };
+  return { instance, content_text: payload.content_text, next_state, diagnostics };
 }

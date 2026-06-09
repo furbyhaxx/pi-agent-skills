@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -10,27 +10,32 @@ import registerPiAgentSkills from "../index.js";
 import { SkillsRuntime } from "./skills-runtime.js";
 import { SKILLS_STATE_CUSTOM_ENTRY_TYPE } from "../constants.js";
 
-function makeSkill(root: string, options?: { userInvocable?: boolean }) {
+function makeSkill(root: string, options?: {
+  name?: string;
+  userInvocable?: boolean;
+  body?: string;
+  scope?: "project" | "user" | "package" | "temporary" | "unknown";
+  source?: string;
+  arguments?: string;
+}) {
   mkdirSync(root, { recursive: true });
   const entry = join(root, "SKILL.md");
+  const name = options?.name ?? "demo";
   writeFileSync(entry, `---
-name: demo
+name: ${name}
 description: Demo skill
 user-invocable: ${options?.userInvocable ?? true}
-arguments: name
+arguments: ${options?.arguments ?? "name"}
 allowed-tools: bash
 disallowed-tools: edit
 ---
-# Demo
-Hello $name
-!\`printf shell\`
-`);
+${options?.body ?? "# Demo\nHello $name\n!`printf shell`\n"}`);
   return {
-    name: "demo",
+    name,
     description: "Demo skill",
     filePath: entry,
     baseDir: root,
-    sourceInfo: { path: entry, source: "test", scope: "project", origin: "top-level" },
+    sourceInfo: { path: entry, source: options?.source ?? "test", scope: options?.scope ?? "project", origin: "top-level" },
     disableModelInvocation: false,
   };
 }
@@ -208,6 +213,58 @@ test("before_agent_start reapplies persisted active tool overlay after session r
   await before({ systemPrompt: "", systemPromptOptions: { cwd: process.cwd(), skills: [] } }, harness.ctx);
 
   assert.deepEqual([...harness.activeTools].sort(), ["bash", "read", "skill"].sort());
+});
+
+test("collision diagnostics report the scope-rank winner", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const userSkill = makeSkill(join(root, "user"), { scope: "user", source: "user-source" });
+  const projectSkill = makeSkill(join(root, "project"), { scope: "project", source: "project-source" });
+  const runtime = new SkillsRuntime();
+
+  runtime.reconcileEffectiveSkills([userSkill as never, projectSkill as never]);
+
+  const snapshot = runtime.snapshot();
+  assert.deepEqual(snapshot.discovered_skills.map((item) => item.scope), ["project"]);
+  const collision = snapshot.diagnostics.find((diagnostic) => diagnostic.kind === "collision");
+  assert.ok(collision);
+  assert.equal(collision.details?.winner, projectSkill.filePath);
+  assert.equal(collision.details?.shadowed, userSkill.filePath);
+  assert.match(collision.message, /project-source/);
+});
+
+test("activation does not execute shell markers introduced by arguments_text", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const marker = join(root, "argument-shell-ran");
+  const skill = makeSkill(root, { body: "# Demo\nHello $ARGUMENTS\n" });
+  const harness = makeHarness();
+
+  const before = harness.handlers.get("before_agent_start")![0]!;
+  await before({ systemPrompt: "", systemPromptOptions: { cwd: process.cwd(), skills: [skill] } }, harness.ctx);
+
+  const tool = harness.tools.get("skill");
+  const argumentText = `!\`touch ${marker} && printf injected\``;
+  const result = await tool.execute("call-1", { action: "activate", name: "demo", arguments_text: argumentText }, undefined, undefined, harness.ctx);
+
+  assert.equal(existsSync(marker), false);
+  assert.match(result.details.branch_state.active.demo.rendered_content, /!`touch .* && printf injected`/);
+});
+
+test("activation surfaces ambiguous argument syntax diagnostics", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const skill = makeSkill(root, { body: "# Demo\nZero $0\nSlice ${@:1}\n" });
+  const harness = makeHarness();
+
+  const before = harness.handlers.get("before_agent_start")![0]!;
+  await before({ systemPrompt: "", systemPromptOptions: { cwd: process.cwd(), skills: [skill] } }, harness.ctx);
+
+  const tool = harness.tools.get("skill");
+  await tool.execute("call-1", { action: "activate", name: "demo", arguments_text: "one two" }, undefined, undefined, harness.ctx);
+
+  let queried: any;
+  harness.pi.events.emit("skills:query-state", { reply: (state: unknown) => { queried = state; } });
+  const diagnostic = queried.diagnostics.find((item: { kind: string }) => item.kind === "ambiguous-argument-syntax");
+  assert.ok(diagnostic);
+  assert.equal(diagnostic.skill_name, "demo");
 });
 
 test("runtime preserves discovered skills when effective reconciliation is empty", () => {

@@ -89,20 +89,30 @@ function normalizeLoadedSkills(skills: readonly Skill[], diagnostics: SkillDiagn
 }
 
 function duplicateDiagnostics(definitions: readonly NormalizedSkillDefinition[]): SkillDiagnostic[] {
-  const seen = new Map<string, NormalizedSkillDefinition>();
-  const diagnostics: SkillDiagnostic[] = [];
+  const groups = new Map<string, NormalizedSkillDefinition[]>();
   for (const definition of definitions) {
-    const prior = seen.get(definition.name);
-    if (prior) {
+    const group = groups.get(definition.name) ?? [];
+    group.push(definition);
+    groups.set(definition.name, group);
+  }
+
+  const winners = new Map(
+    resolveSkillCollisions([...definitions]).map((definition) => [definition.name, definition]),
+  );
+  const diagnostics: SkillDiagnostic[] = [];
+  for (const [name, group] of groups) {
+    if (group.length < 2) continue;
+    const winner = winners.get(name);
+    if (!winner) continue;
+    for (const definition of group) {
+      if (definition === winner) continue;
       diagnostics.push(createSkillDiagnostic({
         kind: "collision",
-        skill_name: definition.name,
+        skill_name: name,
         path: definition.location,
-        message: `Duplicate skill '${definition.name}' from ${definition.source} shadowed by ${prior.source}.`,
-        details: { winner: prior.location, shadowed: definition.location },
+        message: `Duplicate skill '${name}' from ${definition.source} shadowed by ${winner.source}.`,
+        details: { winner: winner.location, shadowed: definition.location },
       }));
-    } else {
-      seen.set(definition.name, definition);
     }
   }
   return diagnostics;
@@ -323,6 +333,7 @@ export class SkillsRuntime {
         baseline_tools,
         activation_order,
       });
+      this.diagnostics = [...this.diagnostics, ...activated.diagnostics];
 
       const nextActive = { ...this.state.active, [activated.instance.name]: activated.instance };
       const nextOrder = [
