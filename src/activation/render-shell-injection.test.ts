@@ -13,6 +13,15 @@ test("renders inline and fenced shell substitutions", async () => {
   assert.match(rendered, /world/);
 });
 
+test("preserves literal dollar sequences in shell output", async () => {
+  const rendered = await renderShellInjectedSkill({
+    markdown: "inline !`printf '$& and $1 and $$'`\n```!\nprintf '$& and $1 and $$'\n```",
+    cwd: process.cwd(),
+  });
+
+  assert.equal(rendered, "inline $& and $1 and $$\n$& and $1 and $$");
+});
+
 // This is the required hard-fail behavior.
 test("fails when shell substitution exits non-zero", async () => {
   await assert.rejects(async () => {
