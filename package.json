@@ -1,0 +1,69 @@
+{
+  "name": "@furbyhaxx/pi-agent-skills",
+  "version": "0.1.0",
+  "description": "Full Agent Skills compatibility layer for the pi coding agent.",
+  "type": "module",
+  "license": "MIT",
+  "author": "furbyhaxx",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-coding-agent",
+    "agent-skills",
+    "skills"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/furbyhaxx/pi-agent-skills.git"
+  },
+  "bugs": {
+    "url": "https://github.com/furbyhaxx/pi-agent-skills/issues"
+  },
+  "homepage": "https://github.com/furbyhaxx/pi-agent-skills#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "src/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "npm run typecheck && npm run test:unit",
+    "build": "npm run typecheck",
+    "pack:dry": "npm pack --dry-run"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-agent-core": { "optional": true },
+    "@earendil-works/pi-ai": { "optional": true },
+    "@earendil-works/pi-coding-agent": { "optional": true },
+    "@earendil-works/pi-tui": { "optional": true },
+    "typebox": { "optional": true }
+  },
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "@types/node": "^25.9.1",
+    "tsx": "^4.22.3",
+    "typebox": "^1.1.38",
+    "typescript": "^6.0.3"
+  }
+}
