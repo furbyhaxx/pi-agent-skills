@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import registerPiAgentSkills from "../index.js";
+import { SkillsRuntime } from "./skills-runtime.js";
 import { SKILLS_STATE_CUSTOM_ENTRY_TYPE } from "../constants.js";
 
 function makeSkill(root: string, options?: { userInvocable?: boolean }) {
@@ -170,4 +171,72 @@ test("slash command validates user-invocable and event bus query reports real st
   });
   assert.equal(deactivationReply.ok, true);
   assert.deepEqual(deactivationReply.active_skills, []);
+});
+
+test("before_agent_start reapplies persisted active tool overlay after session refresh", async () => {
+  const harness = makeHarness();
+  harness.customEntries.push({
+    type: "custom",
+    customType: SKILLS_STATE_CUSTOM_ENTRY_TYPE,
+    data: {
+      branch_state: {
+        active: {
+          demo: {
+            name: "demo",
+            activation_source: "tool",
+            arguments_text: "World",
+            parsed_arguments: { name: "World" },
+            render_mode: "pi",
+            rendered_content: "# Demo",
+            skill_tree: ["SKILL.md"],
+            tree_truncated: false,
+            allowed_tools: ["bash"],
+            disallowed_tools: ["edit"],
+            activation_order: 1,
+            root: "/tmp/demo",
+            entry: "/tmp/demo/SKILL.md",
+          },
+        },
+        active_order: ["demo"],
+        baseline_tools: ["read", "edit"],
+        effective_tools: ["read", "bash", "skill"],
+      },
+    },
+  });
+
+  const before = harness.handlers.get("before_agent_start")![0]!;
+  await before({ systemPrompt: "", systemPromptOptions: { cwd: process.cwd(), skills: [] } }, harness.ctx);
+
+  assert.deepEqual([...harness.activeTools].sort(), ["bash", "read", "skill"].sort());
+});
+
+test("runtime preserves discovered skills when effective reconciliation is empty", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const skill = makeSkill(root);
+  const runtime = new SkillsRuntime();
+
+  runtime.reconcileEffectiveSkills([skill as never]);
+  assert.deepEqual(runtime.snapshot().discovered_skills.map((item) => item.name), ["demo"]);
+
+  runtime.reconcileEffectiveSkills([]);
+  assert.deepEqual(runtime.snapshot().discovered_skills.map((item) => item.name), ["demo"]);
+});
+
+test("runtime replaces discovery diagnostics across repeated reconciliation", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
+  const badSkill = {
+    name: "missing",
+    description: "Missing skill",
+    filePath: join(root, "missing", "SKILL.md"),
+    baseDir: join(root, "missing"),
+    sourceInfo: { path: join(root, "missing", "SKILL.md"), source: "test", scope: "project", origin: "top-level" },
+    disableModelInvocation: false,
+  };
+  const runtime = new SkillsRuntime();
+
+  runtime.reconcileEffectiveSkills([badSkill as never]);
+  runtime.reconcileEffectiveSkills([badSkill as never]);
+
+  const parseErrors = runtime.snapshot().diagnostics.filter((diagnostic) => diagnostic.kind === "parse-error");
+  assert.equal(parseErrors.length, 1);
 });

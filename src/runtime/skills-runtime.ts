@@ -60,6 +60,8 @@ export interface SkillActionResult {
 
 type DiscoverySource = "bootstrap" | "effective";
 
+const DISCOVERY_DIAGNOSTIC_KINDS = new Set(["parse-warning", "parse-error", "collision"]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -104,6 +106,32 @@ function duplicateDiagnostics(definitions: readonly NormalizedSkillDefinition[])
     }
   }
   return diagnostics;
+}
+
+function isDiscoveryDiagnostic(diagnostic: SkillDiagnostic): boolean {
+  return DISCOVERY_DIAGNOSTIC_KINDS.has(diagnostic.kind);
+}
+
+function diagnosticKey(diagnostic: SkillDiagnostic): string {
+  return JSON.stringify({
+    kind: diagnostic.kind,
+    skill_name: diagnostic.skill_name,
+    path: diagnostic.path,
+    message: diagnostic.message,
+    details: diagnostic.details,
+  });
+}
+
+function dedupeDiagnostics(diagnostics: readonly SkillDiagnostic[]): SkillDiagnostic[] {
+  const seen = new Set<string>();
+  const result: SkillDiagnostic[] = [];
+  for (const diagnostic of diagnostics) {
+    const key = diagnosticKey(diagnostic);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(diagnostic);
+  }
+  return result;
 }
 
 function sanitizeToolList(tools: readonly string[], knownTools: ReadonlySet<string>, diagnostics: SkillDiagnostic[], skillName: string): string[] {
@@ -188,13 +216,12 @@ export class SkillsRuntime {
       }
       this.replaceRegistry(normalizeLoadedSkills(loaded.skills, diagnostics), diagnostics, "bootstrap");
     } catch (error) {
-      this.diagnostics = [
-        ...this.diagnostics,
+      this.replaceDiscoveryDiagnostics([
         createSkillDiagnostic({
           kind: "parse-error",
           message: `Skill bootstrap failed: ${error instanceof Error ? error.message : String(error)}`,
         }),
-      ];
+      ]);
     }
   }
 
@@ -202,10 +229,10 @@ export class SkillsRuntime {
     if (!skills) return;
     const diagnostics: SkillDiagnostic[] = [];
     const effective = normalizeLoadedSkills(skills, diagnostics);
-    const resolved = effective.length === 0
-      ? []
-      : resolveEffectiveSkills(this.discoverySource === "bootstrap" ? this.registry.list() : [], effective);
-    this.replaceRegistry(resolved, diagnostics, "effective");
+    const provisional = this.registry.list();
+    const resolved = resolveEffectiveSkills(provisional, effective);
+    if (effective.length === 0 && diagnostics.length === 0) return;
+    this.replaceRegistry(resolved, diagnostics, effective.length > 0 ? "effective" : this.discoverySource ?? "bootstrap");
   }
 
   installAutocomplete(ctx: ExtensionContext): void {
@@ -374,8 +401,15 @@ export class SkillsRuntime {
     const collisionDiagnostics = duplicateDiagnostics(definitions);
     const resolved = resolveSkillCollisions(definitions);
     this.registry.replaceAll(resolved);
-    this.diagnostics = [...this.diagnostics, ...diagnostics, ...collisionDiagnostics];
+    this.replaceDiscoveryDiagnostics([...diagnostics, ...collisionDiagnostics]);
     this.discoverySource = source;
+  }
+
+  private replaceDiscoveryDiagnostics(diagnostics: SkillDiagnostic[]): void {
+    this.diagnostics = [
+      ...this.diagnostics.filter((diagnostic) => !isDiscoveryDiagnostic(diagnostic)),
+      ...dedupeDiagnostics(diagnostics),
+    ];
   }
 
   private refreshFromSessionPreservingMemory(ctx: ExtensionContext): void {
@@ -411,7 +445,7 @@ export class SkillsRuntime {
     };
   }
 
-  private applyTools(pi: ExtensionAPI): void {
+  applyTools(pi: ExtensionAPI): void {
     const known = new Set(pi.getAllTools().map((tool) => tool.name));
     const effective = this.state.effective_tools.filter((tool) => tool === RESERVED_SKILL_TOOL_NAME || known.has(tool));
     if (!effective.includes(RESERVED_SKILL_TOOL_NAME)) effective.push(RESERVED_SKILL_TOOL_NAME);

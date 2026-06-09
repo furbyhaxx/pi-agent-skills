@@ -33,14 +33,16 @@ export default function registerPiAgentSkills(pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx) => {
     lastContext = ctx;
     runtime.bootstrap(ctx);
-    runtime.refreshFromSession(ctx);
+    const restored = runtime.refreshFromSession(ctx);
+    if (restored.active_order.length > 0) runtime.applyTools(pi);
     runtime.installAutocomplete(ctx);
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
     lastContext = ctx;
     runtime.reconcileEffectiveSkills(event.systemPromptOptions.skills);
-    runtime.refreshFromSession(ctx);
+    const restored = runtime.refreshFromSession(ctx);
+    if (restored.active_order.length > 0) runtime.applyTools(pi);
     return {
       systemPrompt: patchSkillGuidance(event.systemPrompt),
     };
