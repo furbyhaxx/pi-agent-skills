@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import { patchSkillGuidance } from "./prompt/patch-skill-guidance.js";
 import { buildSkillToolDefinition } from "./tools/skill-tool.js";
 
 /**
@@ -16,4 +17,8 @@ export default function registerPiAgentSkills(pi: ExtensionAPI): void {
       },
     }),
   );
+
+  pi.on("before_agent_start", async (event) => ({
+    systemPrompt: patchSkillGuidance(event.systemPrompt),
+  }));
 }
