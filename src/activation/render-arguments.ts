@@ -47,10 +47,10 @@ export function renderSkillArguments(
     ? "claude-codex"
     : "pi";
   const diagnostics: SkillDiagnostic[] = [];
-  if (render_mode === "claude-codex" && /\$[1-9]\d*\b/.test(options.body_markdown)) {
+  if (render_mode === "claude-codex" && /\$\{@:\d+(?::\d+)?\}/.test(options.body_markdown)) {
     diagnostics.push(createSkillDiagnostic({
       kind: "ambiguous-argument-syntax",
-      message: "Mixed numeric argument syntax: $0 selects Claude/Codex mode while bare $1-style placeholders are also present.",
+      message: "Mixed argument syntax: $0 selects Claude/Codex mode while Pi-only slice placeholders are also present.",
     }));
   }
 
