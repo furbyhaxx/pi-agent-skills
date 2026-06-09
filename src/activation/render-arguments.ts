@@ -1,3 +1,5 @@
+import { createSkillDiagnostic, type SkillDiagnostic } from "../diagnostics/diagnostics.js";
+
 /** Parameters for rendering skill argument substitutions. */
 export interface RenderSkillArgumentsOptions {
   body_markdown: string;
@@ -10,6 +12,7 @@ export interface RenderSkillArgumentsResult {
   render_mode: "pi" | "claude-codex";
   rendered_content: string;
   parsed_arguments: Record<string, string>;
+  diagnostics: SkillDiagnostic[];
 }
 
 function shellSplit(input: string | undefined): string[] {
@@ -43,6 +46,13 @@ export function renderSkillArguments(
   const render_mode: "pi" | "claude-codex" = options.body_markdown.includes("$0")
     ? "claude-codex"
     : "pi";
+  const diagnostics: SkillDiagnostic[] = [];
+  if (render_mode === "claude-codex" && /\$[1-9]\d*\b/.test(options.body_markdown)) {
+    diagnostics.push(createSkillDiagnostic({
+      kind: "ambiguous-argument-syntax",
+      message: "Mixed numeric argument syntax: $0 selects Claude/Codex mode while bare $1-style placeholders are also present.",
+    }));
+  }
 
   let rendered = options.body_markdown;
   rendered = rendered.replace(/\$\{@:(\d+)(?::(\d+))?\}/g, (_, startRaw: string, lengthRaw: string | undefined) =>
@@ -69,5 +79,6 @@ export function renderSkillArguments(
     render_mode,
     rendered_content: rendered,
     parsed_arguments,
+    diagnostics,
   };
 }
