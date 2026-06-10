@@ -55,7 +55,7 @@ export interface SkillsRuntimeSnapshot {
 
 export interface SkillActionResult {
   content_text: string;
-  details: ReturnType<typeof createPersistedSkillToolDetails>;
+  details: ReturnType<typeof createPersistedSkillToolDetails> & Record<string, unknown>;
 }
 
 type DiscoverySource = "bootstrap" | "effective";
@@ -350,7 +350,11 @@ export class SkillsRuntime {
       this.broadcast(options.pi, { action: "activate", name: options.name, source: options.event_source ?? options.activation_source });
       return {
         content_text: activated.content_text,
-        details: createPersistedSkillToolDetails(this.state),
+        details: {
+          ...activated.render_details,
+          active_skills_after: [...this.state.active_order],
+          ...createPersistedSkillToolDetails(this.state),
+        },
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -362,7 +366,17 @@ export class SkillsRuntime {
           message,
         }),
       ];
-      throw error;
+      throw Object.assign(error instanceof Error ? error : new Error(message), {
+        skillToolDetails: {
+          action: "activate" as const,
+          skill_name: options.name,
+          success: false as const,
+          summary: message.includes("shell substitution failed") ? "Failed to load skill" : "Failed to process skill",
+          error_message: message,
+          ...(options.arguments_text ? { arguments_text: options.arguments_text } : {}),
+          ...createPersistedSkillToolDetails(this.state),
+        },
+      });
     }
   }
 
@@ -388,7 +402,14 @@ export class SkillsRuntime {
         active: false,
         active_skills: this.state.active_order,
       }),
-      details: createPersistedSkillToolDetails(this.state),
+      details: {
+        action: "deactivate",
+        skill_name: options.name,
+        success: true,
+        summary: "Skill deactivated",
+        active_skills_after: [...this.state.active_order],
+        ...createPersistedSkillToolDetails(this.state),
+      },
     };
   }
 
@@ -490,7 +511,16 @@ export class SkillsRuntime {
       ...this.diagnostics,
       createSkillDiagnostic({ kind: "activation-error", skill_name: name, message }),
     ];
-    return new Error(message);
+    return Object.assign(new Error(message), {
+      skillToolDetails: {
+        action: "activate" as const,
+        skill_name: name,
+        success: false as const,
+        summary: "Failed to load skill",
+        error_message: message,
+        ...createPersistedSkillToolDetails(this.state),
+      },
+    });
   }
 
   private visibilityError(name: string, message: string): Error {
@@ -498,7 +528,16 @@ export class SkillsRuntime {
       ...this.diagnostics,
       createSkillDiagnostic({ kind: "visibility-violation", skill_name: name, message }),
     ];
-    return new Error(message);
+    return Object.assign(new Error(message), {
+      skillToolDetails: {
+        action: "activate" as const,
+        skill_name: name,
+        success: false as const,
+        summary: "Failed to load skill",
+        error_message: message,
+        ...createPersistedSkillToolDetails(this.state),
+      },
+    });
   }
 }
 

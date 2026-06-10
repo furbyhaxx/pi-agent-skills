@@ -13,7 +13,23 @@ export async function activateSkillInstance(options: {
   arguments_text?: string;
   baseline_tools: string[];
   activation_order: number;
-}): Promise<{ instance: ActiveSkillInstance; content_text: string; next_state: SkillsBranchState; diagnostics: SkillDiagnostic[] }> {
+}): Promise<{
+  instance: ActiveSkillInstance;
+  content_text: string;
+  next_state: SkillsBranchState;
+  diagnostics: SkillDiagnostic[];
+  render_details: {
+    action: "activate";
+    skill_name: string;
+    success: true;
+    summary: "Successfully loaded skill";
+    root: string;
+    entry: string;
+    tree: string[];
+    tree_truncated: boolean;
+    arguments_text?: string;
+  };
+}> {
   const shellRenderedBody = await renderShellInjectedSkill({
     markdown: options.definition.body_markdown,
     cwd: options.definition.base_dir,
@@ -62,5 +78,17 @@ export async function activateSkillInstance(options: {
     baseline_tools: options.baseline_tools,
   };
 
-  return { instance, content_text: payload.content_text, next_state, diagnostics };
+  const render_details = {
+    action: "activate" as const,
+    skill_name: options.definition.name,
+    success: true as const,
+    summary: "Successfully loaded skill" as const,
+    root: options.definition.base_dir,
+    entry: options.definition.location,
+    tree: tree.tree,
+    tree_truncated: tree.tree_truncated,
+    ...(options.arguments_text ? { arguments_text: options.arguments_text } : {}),
+  };
+
+  return { instance, content_text: payload.content_text, next_state, diagnostics, render_details };
 }

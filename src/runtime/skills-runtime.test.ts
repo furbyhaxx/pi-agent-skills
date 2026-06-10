@@ -129,6 +129,14 @@ test("registered runtime activates skills, applies overlays, reinjects context, 
   assert.equal(content.entry, join(root, "SKILL.md"));
   assert.ok(content.tree.includes("SKILL.md"));
   assert.match(result.details.branch_state.active.demo.rendered_content, /Hello World\nshell/);
+  assert.equal(result.details.action, "activate");
+  assert.equal(result.details.skill_name, "demo");
+  assert.equal(result.details.success, true);
+  assert.equal(result.details.summary, "Successfully loaded skill");
+  assert.equal(result.details.root, root);
+  assert.equal(result.details.entry, join(root, "SKILL.md"));
+  assert.ok(Array.isArray(result.details.tree));
+  assert.deepEqual(result.details.active_skills_after, ["demo"]);
   assert.deepEqual([...harness.activeTools].sort(), ["bash", "read", "skill"].sort());
   assert.equal(harness.customEntries.at(-1)?.customType, SKILLS_STATE_CUSTOM_ENTRY_TYPE);
 
@@ -143,6 +151,11 @@ test("registered runtime activates skills, applies overlays, reinjects context, 
 
   const deactivate = await tool.execute("call-2", { action: "deactivate", name: "demo" }, undefined, undefined, harness.ctx);
   assert.deepEqual(JSON.parse(deactivate.content[0].text).active_skills, []);
+  assert.equal(deactivate.details.action, "deactivate");
+  assert.equal(deactivate.details.skill_name, "demo");
+  assert.equal(deactivate.details.success, true);
+  assert.equal(deactivate.details.summary, "Skill deactivated");
+  assert.deepEqual(deactivate.details.active_skills_after, []);
   assert.deepEqual([...harness.activeTools].sort(), ["edit", "read", "skill"].sort());
 });
 
