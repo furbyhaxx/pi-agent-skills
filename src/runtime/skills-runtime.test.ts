@@ -159,6 +159,37 @@ test("registered runtime activates skills, applies overlays, reinjects context, 
   assert.deepEqual([...harness.activeTools].sort(), ["edit", "read", "skill"].sort());
 });
 
+test("skill tool error details are structured and marked as tool errors", async () => {
+  const harness = makeHarness();
+
+  const before = harness.handlers.get("before_agent_start")![0]!;
+  await before({ systemPrompt: "", systemPromptOptions: { cwd: process.cwd(), skills: [] } }, harness.ctx);
+
+  const input = { action: "activate", name: "missing", arguments_text: "World" };
+  const tool = harness.tools.get("skill");
+  const result = await tool.execute("call-error", input, undefined, undefined, harness.ctx);
+
+  assert.equal(result.content[0].text, "Unknown skill 'missing'.");
+  assert.equal(result.details.action, "activate");
+  assert.equal(result.details.skill_name, "missing");
+  assert.equal(result.details.success, false);
+  assert.equal(result.details.summary, "Failed to load skill");
+  assert.equal(result.details.error_message, "Unknown skill 'missing'.");
+  assert.equal(result.details.arguments_text, "World");
+
+  const toolResult = harness.handlers.get("tool_result")![0]!;
+  const patch = await toolResult({
+    type: "tool_result",
+    toolCallId: "call-error",
+    toolName: "skill",
+    input,
+    content: result.content,
+    details: result.details,
+    isError: false,
+  }, harness.ctx);
+  assert.deepEqual(patch, { isError: true });
+});
+
 test("slash command validates user-invocable and event bus query reports real state", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-agent-skills-"));
   const skill = makeSkill(root, { userInvocable: false });

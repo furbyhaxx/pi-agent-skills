@@ -303,13 +303,13 @@ export class SkillsRuntime {
     this.refreshFromSessionPreservingMemory(options.ctx);
     const definition = this.registry.get(options.name);
     if (!definition) {
-      throw this.activationError(options.name, `Unknown skill '${options.name}'.`);
+      throw this.activationError(options.name, `Unknown skill '${options.name}'.`, options.arguments_text);
     }
     if (options.enforce_user_invocable && !isUserVisibleSkill(definition)) {
-      throw this.visibilityError(options.name, `Skill '${options.name}' is not user-invocable.`);
+      throw this.visibilityError(options.name, `Skill '${options.name}' is not user-invocable.`, options.arguments_text);
     }
     if (options.enforce_model_invocation && definition.disable_model_invocation) {
-      throw this.visibilityError(options.name, `Skill '${options.name}' has disabled model invocation.`);
+      throw this.visibilityError(options.name, `Skill '${options.name}' has disabled model invocation.`, options.arguments_text);
     }
 
     const knownTools = new Set(options.pi.getAllTools().map((tool) => tool.name));
@@ -506,7 +506,7 @@ export class SkillsRuntime {
     });
   }
 
-  private activationError(name: string, message: string): Error {
+  private activationError(name: string, message: string, argumentsText?: string): Error {
     this.diagnostics = [
       ...this.diagnostics,
       createSkillDiagnostic({ kind: "activation-error", skill_name: name, message }),
@@ -518,12 +518,13 @@ export class SkillsRuntime {
         success: false as const,
         summary: "Failed to load skill",
         error_message: message,
+        ...(argumentsText ? { arguments_text: argumentsText } : {}),
         ...createPersistedSkillToolDetails(this.state),
       },
     });
   }
 
-  private visibilityError(name: string, message: string): Error {
+  private visibilityError(name: string, message: string, argumentsText?: string): Error {
     this.diagnostics = [
       ...this.diagnostics,
       createSkillDiagnostic({ kind: "visibility-violation", skill_name: name, message }),
@@ -535,6 +536,7 @@ export class SkillsRuntime {
         success: false as const,
         summary: "Failed to load skill",
         error_message: message,
+        ...(argumentsText ? { arguments_text: argumentsText } : {}),
         ...createPersistedSkillToolDetails(this.state),
       },
     });

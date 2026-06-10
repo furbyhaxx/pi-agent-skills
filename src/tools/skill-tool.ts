@@ -49,6 +49,16 @@ function readSkillRendererDetails(
   };
 }
 
+function readSkillToolErrorDetails(error: unknown): SkillRendererDetails | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const details = (error as { skillToolDetails?: unknown }).skillToolDetails;
+  return isSkillRendererDetails(details) ? details : undefined;
+}
+
+export function isSkillToolErrorDetails(details: unknown): details is SkillRendererDetails {
+  return isSkillRendererDetails(details) && details.success === false;
+}
+
 function styleSkillResultLine(line: string, success: boolean, theme: SkillTheme): string {
   if (line.startsWith("⎿ ")) return theme.fg(success ? "muted" : "error", line);
   if (line.startsWith("Error:")) return theme.fg("error", line);
@@ -69,13 +79,22 @@ export function buildSkillToolDefinition(deps: {
     description: "Activate or deactivate a loaded Agent Skill by name. Activation returns the skill root, entry path, and a tree of bundled files as JSON.",
     parameters: SkillToolParams,
     async execute(_toolCallId: string, params: SkillToolInput, _signal, _onUpdate, ctx) {
-      const result = params.action === "activate"
-        ? await deps.activate(params, ctx)
-        : await deps.deactivate(params, ctx);
-      return {
-        content: [{ type: "text" as const, text: result.content_text }],
-        details: result.details,
-      };
+      try {
+        const result = params.action === "activate"
+          ? await deps.activate(params, ctx)
+          : await deps.deactivate(params, ctx);
+        return {
+          content: [{ type: "text" as const, text: result.content_text }],
+          details: result.details,
+        };
+      } catch (error) {
+        const details = readSkillToolErrorDetails(error);
+        if (!details) throw error;
+        return {
+          content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }],
+          details,
+        };
+      }
     },
     renderCall(args, theme, context) {
       const preview = buildSkillArgsPreview(args.arguments_text, 40);

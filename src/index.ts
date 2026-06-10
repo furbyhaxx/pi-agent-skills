@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { parseSkillSlashCommand } from "./commands/intercept-skill-command.js";
 import { patchSkillGuidance } from "./prompt/patch-skill-guidance.js";
 import { SkillsRuntime, readQueryStatePayload, readSkillEventPayload } from "./runtime/skills-runtime.js";
-import { buildSkillToolDefinition } from "./tools/skill-tool.js";
+import { buildSkillToolDefinition, isSkillToolErrorDetails } from "./tools/skill-tool.js";
 import { showSkillsStatus } from "./ui/skills-command.js";
 
 export default function registerPiAgentSkills(pi: ExtensionAPI): void {
@@ -58,6 +58,11 @@ export default function registerPiAgentSkills(pi: ExtensionAPI): void {
     lastContext = ctx;
     const reason = runtime.blockDisallowedTool(ctx, event.toolName);
     return reason ? { block: true, reason } : undefined;
+  });
+
+  pi.on("tool_result", async (event) => {
+    if (event.toolName !== "skill" || event.isError || !isSkillToolErrorDetails(event.details)) return undefined;
+    return { isError: true };
   });
 
   pi.on("input", async (event, ctx) => {
