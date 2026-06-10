@@ -59,7 +59,8 @@ export function isSkillToolErrorDetails(details: unknown): details is SkillRende
   return isSkillRendererDetails(details) && details.success === false;
 }
 
-function styleSkillResultLine(line: string, success: boolean, theme: SkillTheme): string {
+function styleSkillResultLine(line: string, success: boolean, theme: SkillTheme, isArgsPreviewLine = false): string {
+  if (isArgsPreviewLine) return theme.fg(line.startsWith("⎿ args:") ? "muted" : "dim", line);
   if (line.startsWith("⎿ ")) return theme.fg(success ? "muted" : "error", line);
   if (line.startsWith("Error:")) return theme.fg("error", line);
   if (line === "Files:" || line === "Active skills now:") return theme.fg("accent", line);
@@ -114,7 +115,11 @@ export function buildSkillToolDefinition(deps: {
       }
 
       const lines = renderSkillResultLines(structured, { expanded: options.expanded });
-      const rendered = lines.map((line) => styleSkillResultLine(line, structured.success, theme)).join("\n");
+      const argsPreview = buildSkillArgsPreview(structured.arguments_text, 40);
+      const argsPreviewLineCount = argsPreview.inline ? 0 : argsPreview.overflowLines.length;
+      const rendered = lines
+        .map((line, index) => styleSkillResultLine(line, structured.success, theme, index < argsPreviewLineCount))
+        .join("\n");
       return new Text(rendered, 0, 0);
     },
   };

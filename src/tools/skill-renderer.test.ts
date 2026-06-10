@@ -8,6 +8,7 @@ import {
   renderSkillCallText,
   renderSkillResultLines,
 } from "./skill-renderer.js";
+import { buildSkillToolDefinition } from "./skill-tool.js";
 
 test("buildSkillArgsPreview keeps short single-line args inline", () => {
   const preview = buildSkillArgsPreview("foo bar", 40);
@@ -138,6 +139,7 @@ test("renderSkillResultLines formats expanded activation metadata and tree", () 
   assert.ok(lines.some((line) => line.includes("Root:")));
   assert.ok(lines.some((line) => line.includes("Files:")));
   assert.ok(lines.some((line) => line.includes("references/")));
+  assert.deepEqual(lines.slice(-2), ["Active skills now:", "  • extending-pi-agent"]);
 });
 
 test("renderSkillResultLines formats expanded deactivation state", () => {
@@ -170,5 +172,49 @@ test("renderSkillResultLines formats expanded errors", () => {
     "⎿ Failed to load skill",
     "",
     "Error: Unknown skill 'demo'.",
+  ]);
+});
+
+test("skill renderResult keeps error args preview muted and summary red", () => {
+  const styleCalls: Array<{ color: string; text: string }> = [];
+  const theme = {
+    fg(color: string, text: string) {
+      styleCalls.push({ color, text });
+      return `<${color}>${text}</${color}>`;
+    },
+    bold(text: string) {
+      return text;
+    },
+  } as any;
+  const tool = buildSkillToolDefinition({
+    activate: async () => ({ content_text: "", details: undefined }),
+    deactivate: async () => ({ content_text: "", details: undefined }),
+  });
+
+  tool.renderResult!(
+    {
+      content: [{ type: "text", text: "Unknown skill 'demo'." }],
+      details: {
+        action: "activate",
+        skill_name: "demo",
+        success: false,
+        summary: "Failed to load skill",
+        error_message: "Unknown skill 'demo'.",
+        arguments_text: "first line\nsecond line",
+      },
+    },
+    { expanded: false, isPartial: false },
+    theme,
+    {
+      args: { action: "activate", name: "demo", arguments_text: "first line\nsecond line" },
+      isError: true,
+      isPartial: false,
+    } as any,
+  );
+
+  assert.deepEqual(styleCalls, [
+    { color: "muted", text: "⎿ args: first line" },
+    { color: "dim", text: "⎿ second line" },
+    { color: "error", text: "⎿ Failed to load skill" },
   ]);
 });

@@ -164,6 +164,12 @@ export function renderSkillResultLines(
       lines.push(...buildSkillTreeLines(details.tree).map((line) => `  ${line}`));
       if (details.tree_truncated) lines.push("  … tree truncated");
     }
+    if (details.active_skills_after && details.active_skills_after.length > 0) {
+      lines.push("", "Active skills now:");
+      for (const name of details.active_skills_after) {
+        lines.push(`  • ${name}`);
+      }
+    }
     return lines;
   }
 
